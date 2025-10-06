@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en" manifest="manifest.json">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"> <!-- Prevent zoom on Android for better UX -->
+    <meta name="theme-color" content="#81D4FA"> <!-- Status bar color for PWA on Android -->
+    <title>R-C Planner</title>
+    <link rel="manifest" href="data:application/manifest+json,{&quot;name&quot;:&quot;R-C Planner&quot;,&quot;short_name&quot;:&quot;RCPlanner&quot;,&quot;start_url&quot;:&quot;.&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;#FFFAF0&quot;,&quot;theme_color&quot;:&quot;#81D4FA&quot;,&quot;icons&quot;:[{&quot;src&quot;:&quot;https://via.placeholder.com/192?text=RC&quot;,&quot;sizes&quot;:&quot;192x192&quot;,&quot;type&quot;:&quot;image/png&quot;},{&quot;src&quot;:&quot;https://via.placeholder.com/512?text=RC&quot;,&quot;sizes&quot;:&quot;512x512&quot;,&quot;type&quot;:&quot;image/png&quot;}] }"> <!-- Inline manifest for single-file PWA -->
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Playfair+Display:wght@400&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Roboto', sans-serif;
+            background: url('https://source.unsplash.com/featured/?nature,forest,sunlight') no-repeat center center fixed;
+            background-size: cover;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+            position: relative;
+            touch-action: manipulation; /* Improve touch responsiveness on Android */
+        }
+        body::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(129, 212, 250, 0.6), rgba(229, 115, 115, 0.4)); /* Soft blue-red Barcelona gradient overlay */
+            z-index: -1;
+        }
+        h1 {
+            text-align: center;
+            color: #FFF176; /* Soft yellow */
+            font-family: 'Playfair Display', serif;
+            font-weight: 700;
+            margin-bottom: 30px;
+            text-shadow: 1px 1px 2px rgba(129, 212, 250, 0.3); /* Soft blue shadow */
+        }
+        button {
+            padding: 10px 20px;
+            background: #81D4FA; /* Soft blue */
+            color: #333;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background 0.3s, transform 0.2s;
+            touch-action: manipulation; /* Prevent double-tap zoom on Android */
+        }
+        button:hover {
+            background: #4FC3F7;
+            transform: scale(1.05);
+        }
+        #previews {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        #previews select {
+            margin: 0 10px;
+            padding: 10px;
+            border: 1px solid #E57373; /* Soft red */
+            border-radius: 5px;
+            font-size: 16px;
+            background: white;
+        }
+        .flex-week {
+            display: flex;
+            gap: 18px;
+            padding: 24px;
+            overflow-x: auto;
+            justify-content: flex-start; /* Allow full scrolling */
+            scroll-snap-type: x proximity; /* Snap to cards */
+            -webkit-overflow-scrolling: touch; /* Momentum scrolling for Android/iOS feel */
+            touch-action: pan-x; /* Smooth horizontal swipe on touch devices */
+        }
+        @media (max-width: 900px) {
+            .flex-week { flex-wrap: wrap; gap: 12px; padding: 18px 4vw; }
+        }
+        @media (max-width: 700px) {
+            .flex-week { flex-wrap: wrap; gap: 8px; padding: 10px 2vw; }
+        }
+        @media (max-width: 480px) {
+            .flex-week { padding: 10px 1vw; }
+            .day-card { min-width: 140px; }
+            .day-card.focused { min-width: 220px; }
+        }
+        .day-card {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 5px 16px rgba(129, 212, 250, 0.08), 0 1.5px 4px rgba(229, 115, 115, 0.09); /* Soft Barcelona shadows */
+            flex: 0 0 auto;
+            width: 200px; /* Default smaller size */
+            height: 280px; /* Default smaller height */
+            padding: 12px;
+            transition: width 0.2s, height 0.2s, box-shadow 0.2s, transform 0.2s; /* Shorter for performance */
+            will-change: transform, opacity; /* Hardware acceleration for Android */
+            display: flex;
+            flex-direction: column;
+            border: 2px solid transparent;
+            position: relative;
+            opacity: 0.85; /* Slightly faded for non-focused */
+        }
+        .day-card.focused {
+            width: 280px; /* Bigger width */
+            height: 350px; /* Bigger height */
+            border: 2px solid #FFF176; /* Soft yellow highlight */
+            box-shadow: 0 8px 24px rgba(255, 241, 118, 0.5);
+            background: #FFFAF0; /* Very soft yellow */
+            transform: scale(1.05); /* Slight zoom for prominence */
+            opacity: 1;
+            z-index: 10; /* Bring to front */
+        }
+        .day-card h2 {
+            margin: 0 0 8px 0;
+            font-size: 1.12rem;
+            color: #81D4FA; /* Soft blue */
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            cursor: pointer;
+        }
+        .day-card h2.holiday {
+            color: #E57373; /* Soft red for holidays */
+        }
+        .task-list {
+            list-style: none;
+            padding: 0;
+            margin: 8px 0 0 0;
+            flex: 1;
+            overflow-y: auto;
+        }
+        .task {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 0 2px 0;
+            border-bottom: 1px dashed #e2e2e2;
+            font-size: 0.98rem;
+            cursor: pointer;
+        }
+        .task .task-time {
+            color: #444;
+            font-size: 0.95em;
+            background: #E57373; /* Soft red */
+            border-radius: 4px;
+            padding: 1px 8px;
+            margin-right: 4px;
+            opacity: 0.83;
+            min-width: 54px;
+            text-align: center;
+        }
+        .task .remove-task {
+            margin-left: auto;
+            color: #E57373; /* Soft red */
+            cursor: pointer;
+            border: none;
+            font-size: 1.13em;
+            background: none;
+            border-radius: 4px;
+            transition: background .09s;
+        }
+        .task .remove-task:hover {
+            background: #ffe4e7;
+        }
+        /* Modals (unchanged) */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(129, 212, 250, 0.6); /* Soft blue overlay */
+            justify-content: center;
+            align-items: center;
+            animation: fadeIn 0.3s;
+            z-index: 1000;
+        }
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            max-width: 500px;
+            text-align: center;
+            box-shadow: 0 8px 16px rgba(129, 212, 250, 0.3);
+            position: relative;
+            border: 1px solid #81D4FA;
+            animation: fadeIn 0.3s;
+        }
+        .modal-content input {
+            width: 80%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #E57373; /* Soft red */
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        .modal-content button {
+            margin: 10px 5px;
+            background: #81D4FA;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes fadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+        /* Mobile responsiveness */
+        @media (max-width: 600px) {
+            .flex-week {
+                gap: 10px;
+            }
+            .modal-content {
+                width: 90%;
+            }
+            .day-card {
+                width: 160px; /* Smaller on mobile */
+                height: 240px;
+            }
+            .day-card.focused {
+                width: 240px;
+                height: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>R-C Planner</h1>
+    
+    <div id="previews" style="text-align: center; margin-bottom: 20px;">
+        <button onclick="showWeekPreview()">Week Preview</button>
+        <select id="day-preview-select"></select>
+        <button onclick="showDayPreview()">Day Preview</button>
+    </div>
+    
+    <div class="flex-week" id="week"></div>
+
+    <!-- Add/Edit Modal -->
+    <div id="add-edit-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="modal-title"></h2>
+            <p id="modal-step-text"></p>
+            <input id="modal-input" type="text">
+            <button onclick="prevStep()">Back</button>
+            <button id="next-button" onclick="nextStep()">Next</button>
+            <button onclick="closeAddEditModal()">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Preview Modal -->
+    <div id="preview-modal" class="modal">
+        <div class="modal-content" id="preview-content">
+            <h2>Preview</h2>
+            <div id="preview-body"></div>
+            <button onclick="closeModal()">Close</button>
+        </div>
+    </div>
+
+    <script>
+        // Service Worker for offline PWA (Android compatibility)
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register(new URL('', document.baseURI), { type: 'module' }).then(reg => {
+                console.log('Service Worker registered');
+            }).catch(err => console.log('Service Worker error:', err));
+        }
+
+        // US Holidays for 2025
+        const usHolidays2025 = {
+            '2025-01-01': 'New Year\'s Day',
+            '2025-01-20': 'Martin Luther King Jr. Day',
+            '2025-02-17': 'Presidents\' Day',
+            '2025-05-26': 'Memorial Day',
+            '2025-06-19': 'Juneteenth',
+            '2025-07-04': 'Independence Day',
+            '2025-09-01': 'Labor Day',
+            '2025-10-13': 'Columbus Day',
+            '2025-11-11': 'Veterans Day',
+            '2025-11-27': 'Thanksgiving',
+            '2025-12-25': 'Christmas'
+        };
+
+        // Dynamic week setup
+        let currentWeekDates = [];
+        let currentDayIndex = 0;
+        const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+        // Load and render current week as horizontal sliding cards
+        window.onload = function() {
+            const now = new Date();
+            currentDayIndex = now.getDay(); // 0=Sunday, 1=Monday, etc.
+            console.log('Current Day Index:', currentDayIndex, ' (0=Sunday, 1=Monday, etc.)'); // Debug log for troubleshooting
+            const today = new Date(now);
+            today.setDate(today.getDate() - currentDayIndex); // Start from Sunday of the current week
+
+            // Generate dates for the week, always starting from Sunday
+            currentWeekDates = [];
+            const weekDiv = document.getElementById('week');
+            weekDiv.innerHTML = '';
+            const previewSelect = document.getElementById('day-preview-select');
+            previewSelect.innerHTML = '';
+
+            for (let i = 0; i < 7; i++) {
+                const date = new Date(today);
+                date.setDate(date.getDate() + i);
+                const dateStr = date.toISOString().split('T'); // YYYY-MM-DD
+                currentWeekDates.push(dateStr);
+                const dayName = dayNames[i];
+                const monthName = months[date.getMonth()];
+                const holiday = usHolidays2025[dateStr] || '';
+                const headerText = `${dayName} - ${monthName} ${date.getDate()}, ${date.getFullYear()}${holiday ? ' - ' + holiday : ''}`;
+
+                // Create day card
+                const card = document.createElement('div');
+                card.className = 'day-card' + (i === currentDayIndex ? ' focused' : '');
+                card.id = dateStr;
+                const h2 = document.createElement('h2');
+                h2.textContent = headerText;
+                if (holiday) h2.classList.add('holiday');
+                h2.onclick = () => openAddModal(dateStr); // Click header to add
+                card.appendChild(h2);
+
+                const ul = document.createElement('ul');
+                ul.className = 'task-list';
+                const tasks = JSON.parse(localStorage.getItem(dateStr)) || [];
+                tasks.sort((a, b) => a.start.localeCompare(b.start));
+                tasks.forEach((task, taskIndex) => {
+                    const li = document.createElement('li');
+                    li.className = 'task';
+                    const duration = calculateDuration(task.start, task.end);
+                    li.innerHTML = `
+                        <span class="task-time">${task.start} - ${task.end}</span>
+                        <span>${task.text}</span> (${duration} hours)
+                        <button title="Remove" class="remove-task">&#10005;</button>
+                    `;
+                    li.querySelector('.remove-task').onclick = (e) => {
+                        e.stopPropagation();
+                        tasks.splice(taskIndex, 1);
+                        localStorage.setItem(dateStr, JSON.stringify(tasks));
+                        render(); // Re-render
+                    };
+                    li.onclick = () => openEditModal(dateStr, li, task.text, task.start, task.end);
+                    ul.appendChild(li);
+                });
+                if (tasks.length === 0) {
+                    ul.innerHTML = '<li style="text-align: center; color: #aaa;">No tasks yet</li>';
+                }
+                card.appendChild(ul);
+
+                weekDiv.appendChild(card);
+
+                // Add to preview select
+                const option = document.createElement('option');
+                option.value = dateStr;
+                option.textContent = headerText;
+                previewSelect.appendChild(option);
+            }
+
+            // Auto-scroll to center the current day precisely
+            setTimeout(() => {
+                const container = document.getElementById('week');
+                const currentCard = document.querySelector('.day-card.focused');
+                if (currentCard) {
+                    const scrollPosition = currentCard.offsetLeft - (container.clientWidth / 2) + (currentCard.clientWidth / 2);
+                    const maxScroll = container.scrollWidth - container.clientWidth;
+                    const clampedPosition = Math.max(0, Math.min(scrollPosition, maxScroll));
+                    container.scrollTo({ left: clampedPosition, behavior: 'smooth' });
+                }
+                updateFocusedDay(); // Initial focus update
+            }, 180);
+
+            // Listen for scroll to update focused day
+            weekDiv.addEventListener('scroll', updateFocusedDay, { passive: true });
+
+            // Add global modal close listeners
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    closeAddEditModal();
+                    closeModal();
+                }
+            });
+            document.getElementById('add-edit-modal').addEventListener('click', (e) => {
+                if (e.target === document.getElementById('add-edit-modal')) closeAddEditModal();
+            });
+            document.getElementById('preview-modal').addEventListener('click', (e) => {
+                if (e.target === document.getElementById('preview-modal')) closeModal();
+            });
+        };
+
+        // Function to detect and focus the centered day
+        function updateFocusedDay() {
+            const container = document.getElementById('week');
+            const cards = Array.from(container.querySelectorAll('.day-card'));
+            let closest = null;
+            let minDist = Infinity;
+            const containerRect = container.getBoundingClientRect();
+            const containerCenter = containerRect.left + containerRect.width / 2;
+
+            cards.forEach(card => {
+                const cardRect = card.getBoundingClientRect();
+                const cardCenter = cardRect.left + cardRect.width / 2;
+                const dist = Math.abs(cardCenter - containerCenter);
+                if (dist < minDist) {
+                    minDist = dist;
+                    closest = card;
+                }
+                card.classList.remove('focused');
+            });
+
+            if (closest) {
+                closest.classList.add('focused');
+                // Smoothly scroll to center the focused card with clamping
+                const scrollPosition = closest.offsetLeft - (container.clientWidth / 2) + (closest.clientWidth / 2);
+                const maxScroll = container.scrollWidth - container.clientWidth;
+                const clampedPosition = Math.max(0, Math.min(scrollPosition, maxScroll));
+                container.scrollTo({ left: clampedPosition, behavior: 'smooth' });
+            }
+        }
+
+        // Render function to refresh the UI
+        function render() {
+            // Re-run the onload logic to refresh cards
+            window.onload();
+        }
+
+        // Step-by-step modal logic (unchanged)
+        let currentStep = 0;
+        let modalData = { dateStr: '', text: '', start: '', end: '', isEdit: false, editLi: null };
+        const steps = [
+            { prompt: 'Enter your task:', type: 'text', key: 'text' },
+            { prompt: 'Enter start time:', type: 'time', key: 'start' },
+            { prompt: 'Enter end time:', type: 'time', key: 'end' }
+        ];
+
+        function openAddModal(dateStr) {
+            modalData = { dateStr, text: '', start: getCurrentTime(), end: getCurrentTimePlusOneHour(), isEdit: false, editLi: null };
+            currentStep = 0;
+            document.getElementById('modal-title').textContent = 'Add New Task';
+            showStep();
+            document.getElementById('add-edit-modal').style.display = 'flex';
+        }
+
+        function openEditModal(dateStr, li, text, start, end) {
+            modalData = { dateStr, text, start, end, isEdit: true, editLi: li };
+            currentStep = 0;
+            document.getElementById('modal-title').textContent = 'Edit Task';
+            showStep();
+            document.getElementById('add-edit-modal').style.display = 'flex';
+        }
+
+        function showStep() {
+            const step = steps[currentStep];
+            document.getElementById('modal-step-text').textContent = step.prompt;
+            const input = document.getElementById('modal-input');
+            input.type = step.type;
+            input.value = modalData[step.key] || '';
+            const nextBtn = document.getElementById('next-button');
+            nextBtn.textContent = (currentStep === steps.length - 1) ? 'Save' : 'Next';
+            document.querySelector('.modal-content button[onclick="prevStep()"]').style.display = (currentStep === 0) ? 'none' : 'inline';
+        }
+
+        function nextStep() {
+            const step = steps[currentStep];
+            const value = document.getElementById('modal-input').value.trim();
+            if (value === '' && step.type !== 'time') return alert('Please fill in the field.');
+            modalData[step.key] = value;
+            if (currentStep < steps.length - 1) {
+                currentStep++;
+                showStep();
+            } else {
+                if (modalData.start > modalData.end) return alert('End time must be after start time.');
+                if (modalData.isEdit) {
+                    const duration = calculateDuration(modalData.start, modalData.end);
+                    modalData.editLi.firstChild.textContent = `${modalData.start} - ${modalData.end}: ${modalData.text} (${duration} hours)`;
+                    const removeBtn = modalData.editLi.querySelector('button');
+                    modalData.editLi.appendChild(removeBtn);
+                } else {
+                    // Add new task and re-render
+                    const tasks = JSON.parse(localStorage.getItem(modalData.dateStr)) || [];
+                    tasks.push({ text: modalData.text, start: modalData.start, end: modalData.end });
+                    tasks.sort((a, b) => a.start.localeCompare(b.start));
+                    localStorage.setItem(modalData.dateStr, JSON.stringify(tasks));
+                }
+                render(); // Refresh UI
+                closeAddEditModal();
+            }
+        }
+
+        function prevStep() {
+            if (currentStep > 0) {
+                const step = steps[currentStep];
+                modalData[step.key] = document.getElementById('modal-input').value.trim();
+                currentStep--;
+                showStep();
+            }
+        }
+
+        function closeAddEditModal() {
+            const modal = document.getElementById('add-edit-modal');
+            modal.style.animation = 'fadeOut 0.3s';
+            setTimeout(() => {
+                modal.style.display = 'none';
+                modal.style.animation = '';
+            }, 300);
+        }
+
+        // Helper functions
+        function getCurrentTime() {
+            const now = new Date();
+            return now.toTimeString().slice(0, 5);
+        }
+
+        function getCurrentTimePlusOneHour() {
+            const now = new Date();
+            now.setHours(now.getHours() + 1);
+            return now.toTimeString().slice(0, 5);
+        }
+
+        function calculateDuration(start, end) {
+            const startDate = new Date(`2000-01-01T${start}:00`);
+            let endDate = new Date(`2000-01-01T${end}:00`);
+            if (endDate < startDate) endDate.setDate(endDate.getDate() + 1);
+            return ((endDate - startDate) / (1000 * 60 * 60)).toFixed(1);
+        }
+
+        // Show Week Preview
+        function showWeekPreview() {
+            let totalWeekHours = 0;
+            let content = '<h3>Weekly Preview (Sorted by Time)</h3>';
+            currentWeekDates.forEach(dateStr => {
+                const tasks = JSON.parse(localStorage.getItem(dateStr)) || [];
+                let dayHours = 0;
+                const dayIndex = currentWeekDates.indexOf(dateStr);
+                const holiday = usHolidays2025[dateStr] || '';
+                content += `<h4>${dayNames[dayIndex]} - ${new Date(dateStr).toLocaleDateString()}${holiday ? ' (' + holiday + ')' : ''}</h4><ul>`;
+                tasks.sort((a, b) => a.start.localeCompare(b.start));
+                tasks.forEach(task => {
+                    const duration = calculateDuration(task.start, task.end);
+                    dayHours += parseFloat(duration);
+                    content += `<li>${task.start} - ${task.end}: ${task.text} (${duration} hours)</li>`;
+                });
+                content += `</ul><p>Total for day: ${dayHours.toFixed(1)} hours</p>`;
+                totalWeekHours += dayHours;
+            });
+            content += `<p><strong>Grand Total: ${totalWeekHours.toFixed(1)} hours</strong></p>`;
+            showModal(content);
+        }
+
+        // Show Day Preview
+        function showDayPreview() {
+            const dateStr = document.getElementById('day-preview-select').value;
+            const tasks = JSON.parse(localStorage.getItem(dateStr)) || [];
+            let dayHours = 0;
+            const dayIndex = currentWeekDates.indexOf(dateStr);
+            const holiday = usHolidays2025[dateStr] || '';
+            let content = `<h3>${dayNames[dayIndex]} - ${new Date(dateStr).toLocaleDateString()}${holiday ? ' (' + holiday + ')' : ''} Preview</h3><ul>`;
+            tasks.sort((a, b) => a.start.localeCompare(b.start));
+            tasks.forEach(task => {
+                const duration = calculateDuration(task.start, task.end);
+                dayHours += parseFloat(duration);
+                content += `<li>${task.start} - ${task.end}: ${task.text} (${duration} hours)</li>`;
+            });
+            content += `</ul><p>Total: ${dayHours.toFixed(1)} hours</p>`;
+            showModal(content);
+        }
+
+        // Modal functions
+        function showModal(content) {
+            document.getElementById('preview-body').innerHTML = content;
+            document.getElementById('preview-modal').style.display = 'flex';
+        }
+        function closeModal() {
+            const modal = document.getElementById('preview-modal');
+            modal.style.animation = 'fadeOut 0.3s';
+            setTimeout(() => {
+                modal.style.display = 'none';
+                modal.style.animation = '';
+            }, 300);
+        }
+    </script>
+    <script>
+        // Simple Service Worker for PWA offline caching (compatible with Android Chrome)
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register(new URL('', document.baseURI), { type: 'module' }).then(reg => {
+                console.log('Service Worker registered for offline use');
+            }).catch(err => console.log('Service Worker error:', err));
+        }
+    </script>
+</body>
+</html>
